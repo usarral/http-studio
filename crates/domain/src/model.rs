@@ -387,6 +387,14 @@ pub struct Exchange {
 pub struct HistoryEntry {
     /// The row's identifier in the index.
     pub id: i64,
+    /// The root of the workspace it ran in, or `None` when none was recorded.
+    ///
+    /// [`HistoryEntry::request_id`] is relative to this: two projects can both
+    /// have an `auth/login`, and without the root nothing says which one ran.
+    /// It is missing for an ad-hoc request made outside any workspace, and for
+    /// executions older than the column.
+    #[serde(default)]
+    pub workspace: Option<String>,
     /// The identifier of the request that ran.
     pub request_id: RequestId,
     /// The HTTP method used.

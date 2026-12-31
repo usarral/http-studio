@@ -197,6 +197,9 @@ pub struct CancelParams {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HistoryParams {
+    /// Looks at every workspace instead of only the one being served.
+    #[serde(default)]
+    pub all_workspaces: bool,
     /// Narrows to one request.
     #[serde(default)]
     pub request_id: Option<String>,

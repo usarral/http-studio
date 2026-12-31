@@ -5,6 +5,7 @@
 //! replaces this whole module and reuses everything else unchanged.
 
 use std::io::{IsTerminal, Write};
+use std::path::Path;
 
 use http_studio_application::{ImportOutcome, ImportOutput};
 use http_studio_domain::{
@@ -329,6 +330,7 @@ impl Renderer {
     pub(crate) fn history(
         &self,
         entries: &[HistoryEntry],
+        mixed: bool,
         out: &mut impl Write,
     ) -> std::io::Result<()> {
         if self.wants_json() {
@@ -347,8 +349,15 @@ impl Renderer {
             .max()
             .unwrap_or(0);
 
+        // Silence would read as "nothing was ever recorded", which is the
+        // wrong conclusion when the executions are in another workspace. It
+        // goes to standard error so that a pipe still receives nothing.
+        if entries.is_empty() && !mixed && matches!(self.format, OutputFormat::Pretty) {
+            eprintln!("nothing matches in this workspace; `--all` looks at every one");
+        }
+
         for entry in entries {
-            writeln!(
+            write!(
                 out,
                 "{}{}{} {}{}{} {:<width$} {}{:>6} ms  {}{}",
                 p.for_status(entry.status),
@@ -363,6 +372,15 @@ impl Renderer {
                 entry.url,
                 p.reset,
             )?;
+
+            if mixed {
+                let workspace = entry
+                    .workspace
+                    .as_deref()
+                    .map_or_else(|| "-".to_owned(), |root| info::shorten(Path::new(root)));
+                write!(out, "  {workspace}")?;
+            }
+            writeln!(out)?;
         }
         Ok(())
     }

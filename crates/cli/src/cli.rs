@@ -208,6 +208,13 @@ pub(crate) struct HistoryArgs {
     #[arg(long = "show", value_name = "ID")]
     pub(crate) show: Option<i64>,
 
+    /// Looks at every workspace, not only the one in use.
+    ///
+    /// Outside a workspace there is nothing to narrow to, so it changes
+    /// nothing there.
+    #[arg(long, short = 'a')]
+    pub(crate) all: bool,
+
     /// Narrows to one request, e.g. `auth/login`.
     #[arg(long, short = 'r')]
     pub(crate) request: Option<String>,

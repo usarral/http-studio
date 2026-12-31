@@ -150,14 +150,16 @@ impl ExchangeRecorder for NullRecorder {
     }
 }
 
-/// A history reader with one fixed row.
+/// A history reader with one fixed row, plus another project's when the query
+/// spans every workspace.
 struct FakeHistory;
 
 #[async_trait]
 impl HistoryReader for FakeHistory {
-    async fn query(&self, _query: &HistoryQuery) -> Result<Vec<HistoryEntry>, ApplicationError> {
-        Ok(vec![HistoryEntry {
+    async fn query(&self, query: &HistoryQuery) -> Result<Vec<HistoryEntry>, ApplicationError> {
+        let entry = HistoryEntry {
             id: 1,
+            workspace: Some("/work/demo".to_owned()),
             request_id: RequestId::new("demo/ping"),
             method: "GET".to_owned(),
             url: "https://api.test/ping".to_owned(),
@@ -165,7 +167,17 @@ impl HistoryReader for FakeHistory {
             duration_ms: 12,
             response_bytes: 13,
             executed_at: "2026-01-01 00:00:00".to_owned(),
-        }])
+        };
+        let elsewhere = HistoryEntry {
+            workspace: Some("/work/other".to_owned()),
+            ..entry.clone()
+        };
+
+        Ok(if query.all_workspaces {
+            vec![entry, elsewhere]
+        } else {
+            vec![entry]
+        })
     }
 
     async fn detail(&self, id: i64) -> Result<Option<HistoryDetail>, ApplicationError> {
@@ -527,6 +539,29 @@ async fn queries_the_history() {
 
     let entries = &response_for(&responses, 1)["result"]["entries"];
     assert_eq!(entries[0]["request_id"], "demo/ping");
+}
+
+#[tokio::test]
+async fn a_client_can_ask_for_the_history_of_every_workspace() {
+    let responses = dialogue(
+        fake_engine(Duration::ZERO),
+        &[
+            r#"{"jsonrpc":"2.0","id":1,"method":"history/query"}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"history/query","params":{"allWorkspaces":true}}"#,
+        ],
+    )
+    .await;
+
+    let workspaces = |id| {
+        response_for(&responses, id)["result"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["workspace"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(workspaces(1), ["/work/demo"]);
+    assert_eq!(workspaces(2), ["/work/demo", "/work/other"]);
 }
 
 #[tokio::test]

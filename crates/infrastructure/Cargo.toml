@@ -17,8 +17,8 @@ async-trait = "0.1.92"
 bytes = "1.12.1"
 directories = "6.0.0"
 futures-core = "0.3.34"
-http-studio-application = { version = "0.1.0", path = "../application" }
-http-studio-domain = { version = "0.1.0", path = "../domain" }
+http-studio-application = { version = "0.2.0", path = "../application" }
+http-studio-domain = { version = "0.2.0", path = "../domain" }
 reqwest = { version = "0.13.4", default-features = false, features = ["rustls", "http2", "stream", "charset", "gzip", "brotli"] }
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }

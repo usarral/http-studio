@@ -545,7 +545,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(output.collections.len(), 1);
-        assert!(output.reports.is_empty());
+        assert_eq!(output.reports, Vec::new());
         assert!(writer.written.lock().unwrap().is_empty());
         assert_eq!(
             output.previews,

@@ -1163,7 +1163,7 @@ mod tests {
         );
 
         assert_eq!(request.url, "https://api.example.com/x");
-        assert!(request.headers.is_empty());
+        assert_eq!(request.headers, Vec::new());
     }
 
     #[test]

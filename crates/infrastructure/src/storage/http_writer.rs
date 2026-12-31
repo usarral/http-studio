@@ -245,7 +245,7 @@ mod tests {
         let parsed = round_trip(&original);
 
         assert_eq!(parsed.url, "https://api.example.com/search?q=rust&page=2");
-        assert!(parsed.query.is_empty());
+        assert_eq!(parsed.query, Vec::new());
     }
 
     #[test]

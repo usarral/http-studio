@@ -533,7 +533,7 @@ mod tests {
 
         assert_eq!(request.method, HttpMethod::Get);
         assert!(request.options.insecure_tls);
-        assert!(request.headers.is_empty());
+        assert_eq!(request.headers, Vec::new());
     }
 
     #[test]

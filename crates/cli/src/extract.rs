@@ -11,7 +11,8 @@
 //! anything more complicated, `hts run ... -o body | jq` is still the right
 //! answer, and no language has to be invented.
 
-use anyhow::{Result, bail};
+use anyhow::Result;
+use http_studio_domain::json_path;
 
 /// Returns the value at `path` inside the JSON body.
 ///
@@ -25,32 +26,13 @@ pub(crate) fn extract(body: &str, path: &str) -> Result<String> {
     let root: serde_json::Value = serde_json::from_str(body.trim())
         .map_err(|error| anyhow::anyhow!("the response is not valid JSON: {error}"))?;
 
-    let mut current = &root;
-    let mut walked = String::new();
+    let segments: Vec<&str> = path
+        .split('.')
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    let value = json_path::select(&root, &segments).map_err(anyhow::Error::msg)?;
 
-    for segment in path.split('.').filter(|segment| !segment.is_empty()) {
-        if !walked.is_empty() {
-            walked.push('.');
-        }
-        walked.push_str(segment);
-
-        current = match current {
-            serde_json::Value::Object(map) => map
-                .get(segment)
-                .ok_or_else(|| anyhow::anyhow!("there is no `{walked}` in the response"))?,
-            serde_json::Value::Array(items) => {
-                let index: usize = segment.parse().map_err(|_| {
-                    anyhow::anyhow!("`{walked}` indexes an array, but `{segment}` is not a number")
-                })?;
-                items
-                    .get(index)
-                    .ok_or_else(|| anyhow::anyhow!("`{walked}` is out of the array"))?
-            }
-            _ => bail!("`{walked}` cannot be walked: the value is neither object nor array"),
-        };
-    }
-
-    Ok(match current {
+    Ok(match value {
         // Unquoted: this is the case assigned to a shell variable.
         serde_json::Value::String(text) => text.clone(),
         serde_json::Value::Null => String::new(),

@@ -164,6 +164,11 @@ impl Renderer {
         let p = self.palette;
 
         match event {
+            ExecutionEvent::Dependency { request } => writeln!(
+                out,
+                "{}first: {} {}{}",
+                p.dim, request.method, request.url, p.reset
+            ),
             ExecutionEvent::Resolved { request } => self.request_line(request, out),
             ExecutionEvent::Head { head } => self.response_head(head, out),
             ExecutionEvent::BodyChunk { .. } => Ok(()),

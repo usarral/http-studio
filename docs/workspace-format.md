@@ -298,6 +298,59 @@ bug.
 They are not secrets and are no use for anything that depends on being
 unpredictable: the generator is fast, not cryptographic.
 
+### Values from another request's response
+
+A placeholder can read the response of another request in the same file, which
+is how a token gets from the login to whatever needs it:
+
+```http
+### Sign in
+# @name login
+POST {{base_url}}/login
+Content-Type: application/json
+
+{"user": "demo", "password": "{{password}}"}
+
+### My profile
+# @name me
+GET {{base_url}}/me
+Authorization: Bearer {{login.response.body.$.token}}
+```
+
+| Placeholder | Value |
+|---|---|
+| `{{login.response.body.$.token}}` | a value of the JSON body, by path |
+| `{{login.response.body.$.items[0].id}}` | the same, with keys and indices |
+| `{{login.response.body.*}}` | the whole body |
+| `{{login.response.headers.Location}}` | a header, whatever its case |
+
+The syntax is VS Code REST Client's, which Visual Studio also reads. The name is
+the request's `# @name`, or its `###` title when it has none. Only the subset of
+JSONPath that leads to **one** value is supported: a filter or a wildcard is
+refused by name, and so is XPath. The reference can also sit in a variable
+(`@auth = Bearer {{login.response.body.$.token}}`).
+
+**Running `me` runs `login` first.** VS Code expects the login to have been sent
+by hand earlier in the session; `hts run` has no session, so it sends what is
+missing. What that implies:
+
+- Each dependency is sent once per execution, with the same environment,
+  overrides and `--insecure`, and is recorded in the history. Every interface
+  announces it before it leaves.
+- A dependency that answers 400 or more stops everything, and so does a value
+  that is not in the response, or is `null`: an empty `Bearer` would only fail
+  later and further from the cause.
+- Requests that need each other are refused before anything is sent.
+- What the response says is data. A `{{name}}` inside it is sent as it came,
+  never expanded: a server does not get to pick which of our variables it sees.
+
+**`hts preview` sends nothing**, so it cannot know the value and says which
+request has to run. To see the request anyway, or to skip the login, supply it:
+
+```sh
+hts preview auth/me --var 'login.response.body.$.token=abc'
+```
+
 ### Precedence
 
 From lowest to highest priority — **the last one wins**:

@@ -7,7 +7,10 @@
 
 use std::sync::Arc;
 
-use http_studio_domain::{Environment, ResolvedRequest, VariableContext, resolver};
+use http_studio_domain::{
+    DomainError, Environment, Exchange, RequestId, ResolvedRequest, ResponseReference,
+    VariableContext, VariableScope, escape_placeholders, resolver,
+};
 
 use crate::context::build_variable_context;
 use crate::error::ApplicationError;
@@ -28,6 +31,51 @@ pub struct RequestPreparation {
     pub context: VariableContext,
     /// The environment applied, when one was asked for.
     pub environment: Option<Environment>,
+}
+
+/// A request with its variables assembled, not resolved yet.
+///
+/// Resolving is a separate step because it may take several attempts: a request
+/// that reads another's response is only complete once that one has answered.
+pub(crate) struct Draft {
+    located: LocatedRequest,
+    context: VariableContext,
+    environment: Option<Environment>,
+    insecure_tls: bool,
+}
+
+impl Draft {
+    /// The identifier of the request being prepared.
+    pub(crate) fn id(&self) -> &RequestId {
+        &self.located.definition.id
+    }
+
+    /// Resolves the request with the values known so far.
+    pub(crate) fn resolve(&self) -> Result<ResolvedRequest, DomainError> {
+        let mut request = resolver::resolve(&self.located.definition, &self.context)?;
+
+        // The invocation adds to what the file declares rather than replacing
+        // it: see [`SendRequestInput::insecure_tls`].
+        request.options.insecure_tls |= self.insecure_tls;
+
+        Ok(request)
+    }
+
+    /// Gives a placeholder the value it reads from another request's response.
+    pub(crate) fn supply(
+        &mut self,
+        placeholder: &str,
+        exchange: &Exchange,
+    ) -> Result<(), DomainError> {
+        if let Some(reference) = ResponseReference::parse(placeholder)? {
+            let value = escape_placeholders(&reference.read(exchange)?);
+            self.context.push(
+                VariableScope::new(format!("response:{}", exchange.request.id))
+                    .with(placeholder, value),
+            );
+        }
+        Ok(())
+    }
 }
 
 /// The application service that resolves a request without running it.
@@ -64,12 +112,37 @@ impl RequestPreparer {
     /// - [`ApplicationError::EnvironmentNotFound`] when a non-existent
     ///   environment was asked for. Failing here is deliberate: running against
     ///   the wrong environment because of a typo is worse than not running.
-    /// - [`ApplicationError::Domain`] when interpolation or the URL fails.
+    /// - [`ApplicationError::Domain`] when interpolation or the URL fails, which
+    ///   includes reading the response of a request: nothing is sent from here,
+    ///   so its value cannot be known.
     /// - [`ApplicationError::Repository`] when the workspace cannot be read.
     pub async fn prepare(
         &self,
         input: &SendRequestInput,
     ) -> Result<RequestPreparation, ApplicationError> {
+        let draft = self.draft(input).await?;
+
+        let request = match draft.resolve() {
+            Ok(request) => request,
+            Err(error) => {
+                // "Only known once `lgoin` has run" would send the reader off
+                // to run something that does not exist.
+                if let DomainError::ResponseNeeded { request, .. } = &error {
+                    self.sibling(draft.id(), request).await?;
+                }
+                return Err(error.into());
+            }
+        };
+
+        Ok(RequestPreparation {
+            request,
+            context: draft.context,
+            environment: draft.environment,
+        })
+    }
+
+    /// Locates the request and assembles its variables, without resolving it.
+    pub(crate) async fn draft(&self, input: &SendRequestInput) -> Result<Draft, ApplicationError> {
         let located = self.locate(input).await?;
         let environment = self
             .resolve_environment(input.environment.as_deref())
@@ -86,17 +159,43 @@ impl RequestPreparer {
             self.dynamic.seed(),
         );
 
-        let mut request = resolver::resolve(&located.definition, &context)?;
-
-        // The invocation adds to what the file declares rather than replacing
-        // it: see [`SendRequestInput::insecure_tls`].
-        request.options.insecure_tls |= input.insecure_tls;
-
-        Ok(RequestPreparation {
-            request,
+        Ok(Draft {
+            located,
             context,
             environment,
+            insecure_tls: input.insecure_tls,
         })
+    }
+
+    /// Finds the request called `name` in the same collection as `id`.
+    ///
+    /// The search stops at the file because that is where the rest of the
+    /// ecosystem looks: a reference that only resolved across files here would
+    /// be a workspace that no longer opens anywhere else.
+    ///
+    /// # Errors
+    ///
+    /// [`ApplicationError::RequestNotFound`] when there is none.
+    pub(crate) async fn sibling(
+        &self,
+        id: &RequestId,
+        name: &str,
+    ) -> Result<RequestId, ApplicationError> {
+        let collections = self.collections.list_collections().await?;
+
+        collections
+            .iter()
+            .find(|collection| collection.requests.iter().any(|request| &request.id == id))
+            .and_then(|collection| {
+                collection
+                    .requests
+                    .iter()
+                    .find(|request| request.name == name)
+            })
+            .map(|request| request.id.clone())
+            .ok_or_else(|| ApplicationError::RequestNotFound {
+                id: id.sibling(name).to_string(),
+            })
     }
 
     /// Finds the request and turns "does not exist" into a use-case error.

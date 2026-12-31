@@ -50,6 +50,15 @@ pub enum ApplicationError {
         message: String,
     },
 
+    /// A request this one reads its values from did not succeed.
+    #[error("`{id}` has to run first and failed: {message}")]
+    Dependency {
+        /// The identifier of the request that failed.
+        id: String,
+        /// The failure's detail.
+        message: String,
+    },
+
     /// The transport could not complete the request (DNS, TLS, timeout…).
     #[error("transport error: {message}")]
     Transport {
@@ -70,6 +79,14 @@ impl ApplicationError {
     pub fn import(format: impl Into<String>, message: impl std::fmt::Display) -> Self {
         Self::Import {
             format: format.into(),
+            message: message.to_string(),
+        }
+    }
+
+    /// Shorthand for the failure of a request another one depends on.
+    pub fn dependency(id: impl std::fmt::Display, message: impl std::fmt::Display) -> Self {
+        Self::Dependency {
+            id: id.to_string(),
             message: message.to_string(),
         }
     }

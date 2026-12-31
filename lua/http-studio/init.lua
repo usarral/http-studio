@@ -71,7 +71,11 @@ end
 local function on_execution_event(params)
   local event = params.event
 
-  if event == "resolved" then
+  if event == "dependency" then
+    -- Another request goes out first because this one reads its response.
+    local request = params.request or {}
+    ui.set({ string.format("first: %s %s", request.method or "?", request.url or "?") })
+  elseif event == "resolved" then
     local request = params.request or {}
     ui.set({ string.format("%s %s", request.method or "?", request.url or "?"), "" })
   elseif event == "head" then

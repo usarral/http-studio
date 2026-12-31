@@ -4,6 +4,7 @@
 //! explicit dependency injection — and exposes a single public method. The
 //! composition root decides which concrete adapters get injected.
 
+mod chain;
 mod import_collections;
 mod list_requests;
 mod preparation;

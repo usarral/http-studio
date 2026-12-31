@@ -46,6 +46,28 @@ pub enum DomainError {
         reason: String,
     },
 
+    /// A placeholder reads the response of a request that has not run.
+    ///
+    /// Whoever can run it does so and tries again; to anyone else it is the
+    /// explanation of why there is no value.
+    #[error("`{{{{{placeholder}}}}}` is only known once `{request}` has run")]
+    ResponseNeeded {
+        /// The name of the request whose response is needed.
+        request: String,
+        /// The placeholder's full contents.
+        placeholder: String,
+    },
+
+    /// A placeholder points at something the response does not have, or that
+    /// we cannot read.
+    #[error("cannot read `{{{{{placeholder}}}}}`: {reason}")]
+    InvalidResponseReference {
+        /// The placeholder's full contents.
+        placeholder: String,
+        /// What went wrong.
+        reason: String,
+    },
+
     /// The URL left after interpolation is not a valid absolute URL.
     #[error("invalid URL `{url}`: {reason}")]
     InvalidUrl {

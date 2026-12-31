@@ -229,7 +229,14 @@ async fn execute(
                     body = Some(exchange.body.as_text().into_owned());
                 }
             }
-            ExecutionEvent::Failed { .. } => outcome = ExitCode::FAILURE,
+            ExecutionEvent::Failed { message } => {
+                outcome = ExitCode::FAILURE;
+                // Nothing is rendered with `--extract`, and a script left with
+                // an empty variable still needs to be told why.
+                if args.extract.is_some() {
+                    eprintln!("error: {message}");
+                }
+            }
             _ => {}
         }
 

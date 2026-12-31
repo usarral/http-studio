@@ -11,6 +11,14 @@ name: Release
 on:
   push:
     branches: [main]
+  # A rehearsal: on a pull request that touches what a release is made of,
+  # everything runs except the publish. Otherwise the first time a new version
+  # or a new target gets compiled is after merging, when it is already late.
+  pull_request:
+    paths:
+      - Cargo.toml
+      - rust-toolchain.toml
+      - .github/workflows/release.yml
   workflow_dispatch:
 
 env:
@@ -58,11 +66,18 @@ jobs:
   # CI already runs on this very commit, but a failure there would not stop the
   # publish: the tests are repeated here so a release is never cut with a broken
   # workspace. It only happens on the pushes that bump the version.
+  #
+  # macOS is here and not in CI because this is where it matters: a binary is
+  # not published for a system the tests have never run on.
   tests:
-    name: Tests
+    name: Tests (${{ matrix.os }})
     needs: version
     if: needs.version.outputs.publish == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
     env:
       RUSTFLAGS: -D warnings
     steps:
@@ -73,11 +88,11 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked
 
-  # For now only the native Linux target, which is the only one checked. Adding
-  # macOS, Windows or `aarch64-unknown-linux-gnu` takes nothing but entries in
-  # `include` (and, for Linux ARM, installing `gcc-aarch64-linux-gnu` and
-  # pointing the linker and `CC_*` at it, because `rusqlite` runs `bundled` and
-  # compiles SQLite with the `cc` crate).
+  # Both Macs come out of the same ARM runner: Apple's compiler builds for
+  # either, C included. Adding Windows or `aarch64-unknown-linux-gnu` takes
+  # nothing but entries in `include` (and, for Linux ARM, installing
+  # `gcc-aarch64-linux-gnu` and pointing the linker and `CC_*` at it, because
+  # `rusqlite` runs `bundled` and compiles SQLite with the `cc` crate).
   build:
     name: Build (${{ matrix.target }})
     needs: [version, tests]
@@ -90,6 +105,10 @@ jobs:
         include:
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-latest
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-apple-darwin
+            os: macos-latest
     steps:
       - uses: actions/checkout@v7
 
@@ -124,6 +143,7 @@ jobs:
   publish:
     name: Publish the release
     needs: [version, build]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       # Needed to create the tag and the release.

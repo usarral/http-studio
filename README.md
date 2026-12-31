@@ -38,8 +38,16 @@ you can delete without losing anything.
 ## Installation
 
 Prebuilt binaries are on [Releases](https://github.com/usarral/http-studio/releases)
-for Linux x86_64, with a `SHA256SUMS` to check the download against. macOS and
-Windows will follow.
+for Linux x86_64 and for macOS, both Apple silicon (`aarch64`) and Intel
+(`x86_64`), with a `SHA256SUMS` to check the download against. Windows will
+follow.
+
+The macOS binaries are not notarized, so macOS blocks one downloaded with a
+browser. Once you have checked it against `SHA256SUMS`, clear the mark:
+
+```console
+$ xattr -d com.apple.quarantine hts
+```
 
 From source, it needs stable Rust (2024 edition):
 
@@ -53,7 +61,8 @@ Publishing a new version is a matter of raising `version` under
 `[workspace.package]` in `Cargo.toml` and merging to `main`: the release
 workflow notices that `vX.Y.Z` does not exist yet, builds the matrix targets and
 creates both the tag and the release. Pushes that don't change the version
-publish nothing.
+publish nothing. The pull request that raises it runs the same tests and builds
+without publishing, so a target that does not compile shows up before merging.
 
 ## Usage
 

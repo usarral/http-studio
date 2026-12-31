@@ -18,6 +18,7 @@ engine — not the file format, not the UI — is the product.
 | **F4.1** | Importing ([`importing.md`](importing.md)): `hts import curl` for a pasted command and `hts import openapi` for a description — 3.x or Swagger 2.0, JSON or YAML, path or URL. One use case with the format injected as a `CollectionImporter` port, a `.http` writer that is the parser's inverse, and a merge that keeps what is already in the file. |
 | **F4.2** | History per workspace: the index stays one for the machine, but every row carries the root it ran in, so two projects with an `auth/login` no longer mix. `hts history --all` looks across all of them. |
 | **F4.3** | `# @no-redirect`: a request can hand back the redirect instead of following it. |
+| **F4.4** | Chaining: `{{login.response.body.$.token}}`, in VS Code REST Client's syntax. The engine runs the request it depends on first, so it works from a script or from CI with no session to keep. |
 
 As of F1.5 the engine covers **all twelve features** the http-files.org registry
 marks `universal: true` — the set its core v1 profile will be derived from.
@@ -61,9 +62,8 @@ list of what "compatible with `.http`" means beyond the core. Grouped by cost.
 
 - Cross-file references (`@import` / `@ref`): running a request defined in
   another `.http`. Touches the `RequestId` model.
-- Response assertions (`?? status == 200`) for CI. *(was F4)*
-- Chaining: extracting values from a response into session variables. *(was F4)*
-  Related to assertions — both need somewhere to keep per-run state.
+- Response assertions (`?? status == 200`) for CI. *(was F4)* Only httpyac
+  has this syntax, so check whether the ecosystem has moved before adopting it.
 - Postman and Insomnia collection import. *(was F4)* Now a `CollectionImporter`
   implementation and a line in the composition root: the fetching, merging,
   conflict policy and reporting are already written and already tested.

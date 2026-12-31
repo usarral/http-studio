@@ -29,9 +29,12 @@
 //! - A name starting with `$` is a **dynamic variable** (`{{$timestamp}}`,
 //!   `{{$uuid}}`, `{{$randomInt 1 100}}`) and is not looked up in the scopes:
 //!   [`crate::dynamic`] generates it from the seed the context carries.
+//! - `{{login.response.body.$.token}}` reads another request's response; see
+//!   [`crate::chaining`].
 
 use std::collections::BTreeMap;
 
+use crate::chaining::ResponseReference;
 use crate::dynamic::{DynamicSeed, resolve_dynamic};
 use crate::error::DomainError;
 
@@ -167,6 +170,8 @@ impl VariableContext {
 /// - [`DomainError::UndefinedVariable`] when a name that does not exist is used.
 /// - [`DomainError::UnterminatedPlaceholder`] when the closing `}}` is missing.
 /// - [`DomainError::CircularReference`] when two variables reference each other.
+/// - [`DomainError::ResponseNeeded`] when a placeholder reads the response of a
+///   request that has not run yet.
 ///
 /// # Examples
 ///
@@ -243,11 +248,19 @@ fn resolve_name(
         return resolve_dynamic(name, seed);
     }
 
-    let value = context
-        .get(name)
-        .ok_or_else(|| DomainError::UndefinedVariable {
-            name: name.to_owned(),
-        })?;
+    // The scopes go first even for a reference to a response: once it is known
+    // its value is one more scope, and `--var` can stand in for it.
+    let Some(value) = context.get(name) else {
+        return Err(match ResponseReference::parse(name)? {
+            Some(reference) => DomainError::ResponseNeeded {
+                request: reference.request,
+                placeholder: name.to_owned(),
+            },
+            None => DomainError::UndefinedVariable {
+                name: name.to_owned(),
+            },
+        });
+    };
 
     // With no nested placeholders there is no need to recurse or touch the stack.
     if !value.contains("{{") {

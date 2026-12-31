@@ -51,6 +51,15 @@ impl RequestId {
             .map_or(self.0.as_str(), |(_, name)| name);
         Self(format!("{collection}/{name}"))
     }
+
+    /// The identifier a request called `name` would have next to this one.
+    #[must_use]
+    pub fn sibling(&self, name: &str) -> Self {
+        match self.0.rsplit_once('/') {
+            Some((collection, _)) => Self(format!("{collection}/{name}")),
+            None => Self(name.to_owned()),
+        }
+    }
 }
 
 impl std::fmt::Display for RequestId {
@@ -463,6 +472,15 @@ pub struct HistoryStats {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum ExecutionEvent {
+    /// Another request is about to be sent first, because the one asked for
+    /// reads its response.
+    ///
+    /// It is announced because it reaches a server like any other, and nobody
+    /// named it: a UI that kept quiet would be hiding a `POST`.
+    Dependency {
+        /// The request about to be sent.
+        request: Box<ResolvedRequest>,
+    },
     /// The request was interpolated and validated; it has not left the machine yet.
     Resolved {
         /// The request ready to send, useful for previews.
@@ -571,6 +589,15 @@ mod tests {
             RequestId::new("get-pet").in_collection("api").as_str(),
             "api/get-pet"
         );
+    }
+
+    #[test]
+    fn a_sibling_shares_everything_but_the_last_segment() {
+        assert_eq!(
+            RequestId::new("admin/users/list").sibling("login").as_str(),
+            "admin/users/login"
+        );
+        assert_eq!(RequestId::new("list").sibling("login").as_str(), "login");
     }
 
     #[test]

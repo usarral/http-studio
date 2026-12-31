@@ -942,6 +942,18 @@ impl App {
     /// a stream and not a result.
     pub fn on_execution(&mut self, event: &ExecutionEvent) {
         match event {
+            ExecutionEvent::Dependency { request } => {
+                // It already counts as in flight: a login that hangs has to be
+                // as cancellable as the request waiting for it.
+                self.response.running = true;
+                self.response.cursor = 0;
+                self.response.summary = format!("running {} first", request.id);
+                self.response.lines = vec![ResponseLine::new(
+                    format!("first: {} {}", request.method, request.url),
+                    LineKind::Dim,
+                )];
+            }
+
             ExecutionEvent::Resolved { request } => {
                 self.request = Some(request.clone());
                 self.response.running = true;
@@ -1591,6 +1603,24 @@ mod tests {
         assert!(!app.response.running);
         assert_eq!(app.severity, Severity::Success);
         assert!(app.response.lines.iter().any(|l| l.text.contains("\"ok\"")));
+    }
+
+    #[test]
+    fn a_request_sent_first_is_shown_and_can_be_cancelled() {
+        let mut app = app();
+        app.on_execution(&ExecutionEvent::Dependency {
+            request: Box::new(ResolvedRequest {
+                id: RequestId::new("auth/login"),
+                method: HttpMethod::Post,
+                url: "https://a.test/login".parse().unwrap(),
+                headers: vec![],
+                body: Body::Empty,
+                options: RequestOptions::default(),
+            }),
+        });
+
+        assert!(app.response.lines[0].text.contains("POST"));
+        assert_eq!(app.apply(Action::Cancel), Some(Command::Cancel));
     }
 
     #[test]

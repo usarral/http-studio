@@ -100,6 +100,20 @@ the wire **is** the engine's, not a parallel translation that could drift:
 {"event":"completed","exchange":{…}}
 ```
 
+An execution normally begins with `resolved`. When the request reads [another
+one's response](workspace-format.md#values-from-another-requests-response), a
+`dependency` event comes first for each request sent on its behalf:
+
+```json
+{"event":"dependency","request":{"id":"auth/login","method":"POST",…}}
+```
+
+It is emitted before that request leaves, and it is the only event about it:
+every `head`, `body_chunk` and `completed` belongs to the request that was asked
+for. If a dependency goes wrong, the execution ends in `failed` with no
+`resolved` in between. `request/preview` sends nothing, so for such a request it
+answers `-32000` naming the one that has to run.
+
 ## The simpler alternative: JSON Lines
 
 `hts -o json run <id>` writes one event per line to stdout, with the same schema

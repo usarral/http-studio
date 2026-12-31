@@ -249,6 +249,10 @@ The root is discovered by walking up from the current directory until
 `{{name}}`, with nesting and cycle detection. Precedence from lowest to highest:
 **collection → request → environment (`--env`) → secrets → `--var`**.
 
+A placeholder can also read another request's response —
+`{{login.response.body.$.token}}`, as in VS Code — and `hts run` sends the login
+first on its own.
+
 Secrets never go in the `.http`. There are two ways in:
 
 - `http-client.private.env.json`, one value per environment and ignored by git.

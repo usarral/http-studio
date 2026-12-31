@@ -262,11 +262,18 @@ async fn a_reference_to_a_file_that_does_not_exist_is_an_error() {
 
 #[tokio::test]
 async fn a_reference_outside_the_workspace_is_an_error() {
-    let dir = workspace_with(&[(
-        "escape.http",
-        "### X\nPOST https://a.test\n\n< ../../../../etc/hostname\n",
-    )]);
-    let workspace = FileSystemWorkspace::new(dir.path());
+    // The file outside has to exist, or the error would be about that: reaching
+    // for one of the system's makes the test depend on which system it is.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("workspace");
+    std::fs::create_dir_all(root.join("collections")).unwrap();
+    std::fs::write(dir.path().join("private.txt"), "secret").unwrap();
+    std::fs::write(
+        root.join("collections/escape.http"),
+        "### X\nPOST https://a.test\n\n< ../../private.txt\n",
+    )
+    .unwrap();
+    let workspace = FileSystemWorkspace::new(&root);
 
     let error = workspace.list_collections().await.unwrap_err().to_string();
 

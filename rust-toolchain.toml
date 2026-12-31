@@ -1,4 +1,9 @@
 # The toolchain is pinned so CI and development machines compile alike.
+#
+# An exact version and not `stable`: warnings are errors here, so a channel that
+# moves lets a new clippy lint turn `main` red with nobody having touched the
+# code. Renovate raises it in a pull request of its own, which is where a new
+# lint should show up.
 [toolchain]
-channel = "stable"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]

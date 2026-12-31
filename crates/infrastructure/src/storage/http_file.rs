@@ -27,7 +27,8 @@
 //! - URL continuation on indented lines starting with `?` or `&`.
 //! - Transport directives: `# @insecure` (aliased as
 //!   `# @no-reject-unauthorized`, which is how httpyac writes it) turns off TLS
-//!   certificate verification **for that request**.
+//!   certificate verification **for that request**, and `# @no-redirect` hands
+//!   back a redirect instead of following it.
 //! - A body from a file: `< ./body.json` inserts it literally and
 //!   `<@ ./body.json` runs it through the variable interpolator first.
 //!
@@ -699,7 +700,15 @@ fn options_from(metadata: &BTreeMap<String, String>) -> RequestOptions {
         .filter_map(|key| metadata.get(*key))
         .any(|value| is_enabled(value));
 
-    RequestOptions { insecure_tls }
+    // One name only: every client of the format spells this one the same.
+    let no_redirect = metadata
+        .get("no-redirect")
+        .is_some_and(|value| is_enabled(value));
+
+    RequestOptions {
+        insecure_tls,
+        no_redirect,
+    }
 }
 
 /// Reads a boolean directive's value.
@@ -821,6 +830,22 @@ mod tests {
         let file = parse_ok("# @insecure false\nGET https://api.example.com/health");
 
         assert!(!file.requests[0].definition.options.insecure_tls);
+    }
+
+    #[test]
+    fn redirects_are_followed_unless_the_directive_says_otherwise() {
+        let file = parse_ok(
+            "### Follows\nGET https://api.example.com/a\n\n\
+             ### Stops\n# @no-redirect\nGET https://api.example.com/b\n\n\
+             ### Switched off\n# @no-redirect false\nGET https://api.example.com/c\n",
+        );
+        let stops: Vec<bool> = file
+            .requests
+            .iter()
+            .map(|request| request.definition.options.no_redirect)
+            .collect();
+
+        assert_eq!(stops, [false, true, false]);
     }
 
     #[test]

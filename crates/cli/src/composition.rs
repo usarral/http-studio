@@ -5,7 +5,7 @@
 //! replicating this module with the same pieces, without duplicating a single
 //! line of logic.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -40,13 +40,14 @@ pub(crate) fn build_engine(workspace: Option<PathBuf>, history_enabled: bool) ->
          `http-client.env.json` is needed"
     })?;
 
+    let history = build_history(history_enabled, Some(&root));
     let filesystem = Arc::new(FileSystemWorkspace::new(root));
     assemble(
         filesystem.clone(),
         filesystem.clone(),
         filesystem.clone(),
         filesystem,
-        history_enabled,
+        history,
     )
 }
 
@@ -69,16 +70,16 @@ pub(crate) fn build_inline_engine(
     // With no workspace there are no environments, but there is no need to
     // abort either: it points at the current directory and the read comes back
     // with an empty list.
-    let root = resolve_root(workspace)?
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
-    let filesystem = Arc::new(FileSystemWorkspace::new(root));
+    let root = resolve_root(workspace)?;
+    let history = build_history(history_enabled, root.as_deref());
+    let filesystem = Arc::new(FileSystemWorkspace::new(root_or_current(root)));
 
     assemble(
         inline.clone(),
         filesystem.clone(),
         inline,
         filesystem,
-        history_enabled,
+        history,
     )
 }
 
@@ -86,24 +87,24 @@ pub(crate) fn build_inline_engine(
 ///
 /// The execution index lives in the user's data directory and not inside the
 /// workspace, so `hts history` and `hts index` have to work from any
-/// directory. Demanding a root they will not read was borrowing a requirement
-/// from the command next door.
+/// directory. When there is a workspace the listing is narrowed to it; when
+/// there is none, there is nothing to narrow to and it shows everything.
 ///
 /// # Errors
 ///
 /// If the current directory cannot be read, or the HTTP client cannot be
 /// built.
 pub(crate) fn build_index_engine(workspace: Option<PathBuf>) -> Result<Engine> {
-    let root = resolve_root(workspace)?
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    let root = resolve_root(workspace)?;
+    let history = build_history(true, root.as_deref());
 
-    let filesystem = Arc::new(FileSystemWorkspace::new(root));
+    let filesystem = Arc::new(FileSystemWorkspace::new(root_or_current(root)));
     assemble(
         filesystem.clone(),
         filesystem.clone(),
         filesystem.clone(),
         filesystem,
-        true,
+        history,
     )
 }
 
@@ -122,8 +123,7 @@ pub(crate) fn build_import_engine(workspace: Option<PathBuf>, writing: bool) -> 
         return build_engine(workspace, false);
     }
 
-    let root = resolve_root(workspace)?
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+    let root = root_or_current(resolve_root(workspace)?);
     let filesystem = Arc::new(FileSystemWorkspace::new(root));
 
     assemble(
@@ -131,7 +131,7 @@ pub(crate) fn build_import_engine(workspace: Option<PathBuf>, writing: bool) -> 
         filesystem.clone(),
         filesystem.clone(),
         filesystem,
-        false,
+        build_history(false, None),
     )
 }
 
@@ -157,18 +157,29 @@ pub(crate) fn resolve_root(workspace: Option<PathBuf>) -> Result<Option<PathBuf>
     Ok(FileSystemWorkspace::discover(&current))
 }
 
+/// The root found, or the current directory when there was none.
+fn root_or_current(root: Option<PathBuf>) -> PathBuf {
+    root.unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
+}
+
+/// The three ports the history adapter plays at once.
+type HistoryPorts = (
+    Arc<dyn ExchangeRecorder>,
+    Arc<dyn HistoryReader>,
+    Arc<dyn HistoryMaintenance>,
+);
+
 /// Assembles the engine out of the adapters already chosen.
 fn assemble(
     collections: Arc<dyn CollectionRepository>,
     environments: Arc<dyn EnvironmentRepository>,
     source: Arc<dyn RequestSource>,
     writer: Arc<dyn CollectionWriter>,
-    history_enabled: bool,
+    (recorder, history, maintenance): HistoryPorts,
 ) -> Result<Engine> {
     let transport = Arc::new(
         ReqwestTransport::new(REQUEST_TIMEOUT).context("the HTTP client could not be built")?,
     );
-    let (recorder, history, maintenance) = build_history(history_enabled);
 
     Ok(Engine::new(EnginePorts {
         collections,
@@ -193,18 +204,15 @@ fn assemble(
 /// Failing to open the database is **not** a reason to abort: the history is
 /// an extra, so it degrades silently to [`NullHistory`] rather than stopping
 /// the user from running their request.
-fn build_history(
-    enabled: bool,
-) -> (
-    Arc<dyn ExchangeRecorder>,
-    Arc<dyn HistoryReader>,
-    Arc<dyn HistoryMaintenance>,
-) {
+fn build_history(enabled: bool, workspace: Option<&Path>) -> HistoryPorts {
     if enabled
         && let Some(path) = SqliteHistory::default_path()
         && let Ok(history) = SqliteHistory::open(&path)
     {
-        let history = Arc::new(history);
+        let history = Arc::new(match workspace {
+            Some(root) => history.in_workspace(root),
+            None => history,
+        });
         return (history.clone(), history.clone(), history);
     }
 

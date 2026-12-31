@@ -16,6 +16,8 @@ engine — not the file format, not the UI — is the product.
 | **F3** | Neovim plugin over `hts serve`, with pure tests plus an integration test against a real server, both in CI. |
 | **F3.1** | TLS opt-out: `# @insecure` per request, `--insecure`/`-k` per invocation, and an error message that names the way out. |
 | **F4.1** | Importing ([`importing.md`](importing.md)): `hts import curl` for a pasted command and `hts import openapi` for a description — 3.x or Swagger 2.0, JSON or YAML, path or URL. One use case with the format injected as a `CollectionImporter` port, a `.http` writer that is the parser's inverse, and a merge that keeps what is already in the file. |
+| **F4.2** | History per workspace: the index stays one for the machine, but every row carries the root it ran in, so two projects with an `auth/login` no longer mix. `hts history --all` looks across all of them. |
+| **F4.3** | `# @no-redirect`: a request can hand back the redirect instead of following it. |
 
 As of F1.5 the engine covers **all twelve features** the http-files.org registry
 marks `universal: true` — the set its core v1 profile will be derived from.
@@ -41,26 +43,13 @@ deserves a deliberate answer rather than a default:
 - If nothing fits, the shape (`.hts.toml`? `http-client.config.json`?) and its
   precedence against `--flags` need deciding before any code gets written.
 
-### 2. Index scope: global or per-workspace *(was F1.5)*
-
-The index lives in the user's data directory and is global, but the request ids
-it stores (`auth/login`) are **relative to a workspace**. Two workspaces with a
-request of the same name share rows in `hts history`, and nothing says which is
-which.
-
-Options: store the workspace root alongside each row and filter on it, or move
-the index into the workspace and accept that it stops covering ad-hoc requests
-made outside one. Worth deciding before the index grows more features.
-
-### 3. Format coverage
+### 2. Format coverage
 
 Everything below is tracked by the http-files.org registry, which is the honest
 list of what "compatible with `.http`" means beyond the core. Grouped by cost.
 
 **Cheap and high value:**
 
-- `@no-redirect` and `@no-cookie-jar` — directives four of the five registry
-  clients support. Small, and squarely inside the engine.
 - Save the response to a file: `>> ./out.json`, and `>>!` to overwrite. The
   parser already recognises the `>` block; it just discards it.
 - Multipart form bodies with an explicit boundary. It is also the one thing
@@ -88,7 +77,7 @@ list of what "compatible with `.http`" means beyond the core. Grouped by cost.
   port shaped like `HttpTransport`, and the streaming ones will put useful
   pressure on the `ExecutionEvent` model.
 
-### 4. Security and authentication
+### 3. Security and authentication
 
 - **mTLS: client certificate per environment.** *(was F3.1 and F4)* Supported by
   VS Code, JetBrains and httpyac, each with a different config format — so this
@@ -102,7 +91,7 @@ list of what "compatible with `.http`" means beyond the core. Grouped by cost.
   The port already exists; this is an adapter plus a decision about which crate.
 - **AWS Signature v4**, if anyone asks. Listed for completeness.
 
-### 5. Interfaces
+### 4. Interfaces
 
 - **Finish the TUI** *(was F2.5)*: vim operators (`dd`, `yy`, `p`, `ciw`),
   undo and redo (`u`, `Ctrl-r`), search in the response pane, and creating
@@ -110,7 +99,7 @@ list of what "compatible with `.http`" means beyond the core. Grouped by cost.
 - **Desktop GUI with Tauri.** *(was F5)*
 - **`crates/wasm`**, for a web UI with no backend. *(was F5)*
 
-### 6. Ecosystem: http-files.org
+### 5. Ecosystem: http-files.org
 
 Register HTTP Studio in the community registry. There is **no application and no
 approval step** — it is a pull request against
@@ -149,7 +138,7 @@ it is a cache is being able to delete it and keep working, which is what
 `hts index clear` gives.
 
 **"Request the core profile compatibility badge"** — there is no badge to request
-yet, and no application process. See §6.
+yet, and no application process. See §5.
 
 ## Non-goals
 

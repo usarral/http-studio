@@ -53,6 +53,12 @@ Each request is served on its own task, so replies can arrive out of order —
 they are matched by `id`, as JSON-RPC requires — and a `request/cancel` is
 handled while the execution it aborts is still in flight.
 
+`history/query` answers for the workspace being served, because a `request_id`
+is relative to one: two projects can both have an `auth/login`. Its optional
+parameters are `requestId`, `status`, `limit` and `allWorkspaces`, and every
+entry carries the `workspace` it ran in — `null` for an ad-hoc request made
+outside any, and for executions recorded before the column existed.
+
 `history/detail` takes `{ "id": 1 }` — the identifier `history/query` returns —
 and replies `{ "detail": … }` with the request that was sent, the headers that
 came back and the stored body. If that execution has already been pruned from

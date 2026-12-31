@@ -140,6 +140,7 @@ equivalent module built from the same pieces.
 | Execution as a stream of events | A TUI needs incremental progress; a CLI doesn't. Unifying it avoids having two engines | An API slightly less direct than an `async fn` |
 | `Arc<dyn Port>` rather than generics | The composition root can swap adapters at runtime (`--no-history`) without propagating type parameters | One virtual indirection per call, irrelevant next to network latency |
 | File DTOs kept apart from the domain | The on-disk format moves faster than the model | Explicit conversion code |
+| One index for the machine, with the workspace root in each row | Two projects with an `auth/login` do not mix, and ad-hoc requests made outside a workspace are still recorded | Moving a project leaves its past executions under the old path, where only `hts history --all` finds them |
 | Files as the source of truth, SQLite as an index | Collections get reviewed in pull requests; history does not deserve versioning | The index has to be disposable |
 | The standard `.http` format instead of our own | The workspace opens in JetBrains or VS Code with nothing to convert; the moat is the engine, not the lock-in | The format is set by the ecosystem's consensus, not by us |
 | An `Engine` facade in the application layer | The CLI, the JSON-RPC server and the TUI share the exact same wiring, instead of each having its own and drifting | One more type between the composition root and the use cases |

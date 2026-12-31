@@ -179,9 +179,16 @@ pub trait RequestSource: Send + Sync {
 /// The filters of a history query.
 ///
 /// Every field is optional and they combine with `AND`. A default
-/// [`HistoryQuery`] means "the most recent executions, unfiltered".
+/// [`HistoryQuery`] means "the most recent executions of this workspace".
 #[derive(Debug, Clone)]
 pub struct HistoryQuery {
+    /// Looks at every workspace instead of only the one in use.
+    ///
+    /// Off by default because identifiers are relative to a workspace: asking
+    /// for `auth/login` means this project's, not whichever project happens to
+    /// have one too. With no workspace in use there is nothing to narrow to,
+    /// and the answer is the same either way.
+    pub all_workspaces: bool,
     /// Narrows to one request.
     pub request_id: Option<RequestId>,
     /// Narrows to an exact status code.
@@ -195,6 +202,7 @@ impl Default for HistoryQuery {
         // A bounded default keeps a careless client from pulling months of
         // history back in a single response.
         Self {
+            all_workspaces: false,
             request_id: None,
             status: None,
             limit: 50,

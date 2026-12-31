@@ -36,7 +36,7 @@ use http_studio_domain::{ExecutionEvent, RequestId};
 use http_studio_infrastructure::{InlineWorkspace, SqliteHistory};
 
 use crate::cli::{Cli, Command, IndexAction, RunArgs};
-use crate::composition::{build_engine, build_index_engine, build_inline_engine};
+use crate::composition::{build_engine, build_index_engine, build_inline_engine, resolve_root};
 use crate::render::Renderer;
 
 /// The exit code when the HTTP response is not 2xx.
@@ -85,6 +85,10 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::History(args) => {
+            // Rows from different workspaces only make sense with the
+            // workspace next to them, and they mix when it was asked for or
+            // when there is none to narrow to.
+            let mixed = args.all || resolve_root(cli.workspace.clone())?.is_none();
             let engine = build_index_engine(cli.workspace)?;
             let mut stdout = std::io::stdout().lock();
 
@@ -100,12 +104,13 @@ async fn run(cli: Cli) -> Result<ExitCode> {
 
             let entries = engine
                 .history(&HistoryQuery {
+                    all_workspaces: args.all,
                     request_id: args.request.as_deref().map(RequestId::new),
                     status: args.status,
                     limit: args.limit,
                 })
                 .await?;
-            renderer.history(&entries, &mut stdout)?;
+            renderer.history(&entries, mixed, &mut stdout)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Index { action } => {

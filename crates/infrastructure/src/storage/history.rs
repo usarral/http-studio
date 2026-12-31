@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS exchanges (
     request_json   TEXT    NOT NULL,
     response_json  TEXT    NOT NULL,
     response_body  BLOB,
-    body_truncated INTEGER NOT NULL DEFAULT 0
+    body_truncated INTEGER NOT NULL DEFAULT 0,
+    workspace      TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_exchanges_request_id ON exchanges (request_id);
 CREATE INDEX IF NOT EXISTS idx_exchanges_executed_at ON exchanges (executed_at DESC);
@@ -54,6 +55,7 @@ CREATE INDEX IF NOT EXISTS idx_exchanges_executed_at ON exchanges (executed_at D
 const MIGRATIONS: &[&str] = &[
     "ALTER TABLE exchanges ADD COLUMN response_body BLOB",
     "ALTER TABLE exchanges ADD COLUMN body_truncated INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE exchanges ADD COLUMN workspace TEXT",
 ];
 
 /// The most response body that gets stored, in bytes.
@@ -68,6 +70,8 @@ pub const MAX_STORED_BODY: usize = 256 * 1024;
 #[derive(Clone)]
 pub struct SqliteHistory {
     connection: Arc<Mutex<Connection>>,
+    /// The root the rows are recorded under and narrowed to, if there is one.
+    workspace: Option<String>,
 }
 
 impl SqliteHistory {
@@ -100,7 +104,25 @@ impl SqliteHistory {
 
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
+            workspace: None,
         })
+    }
+
+    /// Ties the history to the workspace rooted at `root`.
+    ///
+    /// The database is one for the whole machine, but the identifiers it stores
+    /// are relative to a workspace, so the root travels with each row. It is
+    /// canonicalised here, rather than by whoever calls, because the same
+    /// workspace arrives as `.`, as `--workspace ../api` or discovered from a
+    /// subdirectory, and all three have to be the same history.
+    ///
+    /// The price is that moving the directory leaves its past executions under
+    /// the old path, where only a query across every workspace finds them.
+    #[must_use]
+    pub fn in_workspace(mut self, root: &Path) -> Self {
+        let root = root.canonicalize().unwrap_or_else(|_| root.to_owned());
+        self.workspace = Some(root.to_string_lossy().into_owned());
+        self
     }
 
     /// The history's default path, in the user's data directory.
@@ -114,7 +136,11 @@ impl SqliteHistory {
     }
 
     /// Inserts the exchange synchronously.
-    fn insert(connection: &Connection, exchange: &Exchange) -> Result<(), ApplicationError> {
+    fn insert(
+        connection: &Connection,
+        workspace: Option<&str>,
+        exchange: &Exchange,
+    ) -> Result<(), ApplicationError> {
         let request_json = serde_json::to_string(&exchange.request).map_err(|error| {
             ApplicationError::repository(format!("serializing the request: {error}"))
         })?;
@@ -130,8 +156,8 @@ impl SqliteHistory {
                 "INSERT INTO exchanges (
                      request_id, method, url, status, duration_ms,
                      response_bytes, request_json, response_json,
-                     response_body, body_truncated
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                     response_body, body_truncated, workspace
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 rusqlite::params![
                     exchange.request.id.as_str(),
                     exchange.request.method.as_str(),
@@ -145,6 +171,7 @@ impl SqliteHistory {
                     response_json,
                     stored,
                     truncated,
+                    workspace,
                 ],
             )
             .map_err(|error| {
@@ -159,13 +186,14 @@ impl SqliteHistory {
 impl ExchangeRecorder for SqliteHistory {
     async fn record(&self, exchange: &Exchange) -> Result<(), ApplicationError> {
         let connection = Arc::clone(&self.connection);
+        let workspace = self.workspace.clone();
         let exchange = exchange.clone();
 
         tokio::task::spawn_blocking(move || {
             let guard = connection.lock().map_err(|_| {
                 ApplicationError::repository("the history mutex was poisoned by a panic")
             })?;
-            SqliteHistory::insert(&guard, &exchange)
+            SqliteHistory::insert(&guard, workspace.as_deref(), &exchange)
         })
         .await
         .map_err(|error| ApplicationError::repository(format!("task interrupted: {error}")))?
@@ -177,9 +205,19 @@ impl ExchangeRecorder for SqliteHistory {
 /// They are assembled together so they cannot fall out of step: every `AND`
 /// added to the clause pushes its value onto the parameter list in the same
 /// breath.
-fn build_query(query: &HistoryQuery) -> (String, Vec<Box<dyn rusqlite::ToSql>>) {
+fn build_query(
+    query: &HistoryQuery,
+    workspace: Option<&str>,
+) -> (String, Vec<Box<dyn rusqlite::ToSql>>) {
     let mut conditions = Vec::new();
     let mut params: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+
+    if !query.all_workspaces
+        && let Some(workspace) = workspace
+    {
+        conditions.push("workspace = ?");
+        params.push(Box::new(workspace.to_owned()));
+    }
 
     if let Some(request_id) = &query.request_id {
         conditions.push("request_id = ?");
@@ -201,7 +239,8 @@ fn build_query(query: &HistoryQuery) -> (String, Vec<Box<dyn rusqlite::ToSql>>) 
 
     (
         format!(
-            "SELECT id, request_id, method, url, status, duration_ms, response_bytes, executed_at
+            "SELECT id, request_id, method, url, status, duration_ms, response_bytes, executed_at,
+                    workspace
              FROM exchanges{where_clause}
              ORDER BY id DESC
              LIMIT ?"
@@ -214,6 +253,7 @@ fn build_query(query: &HistoryQuery) -> (String, Vec<Box<dyn rusqlite::ToSql>>) 
 fn row_to_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryEntry> {
     Ok(HistoryEntry {
         id: row.get(0)?,
+        workspace: row.get(8)?,
         request_id: RequestId::new(row.get::<_, String>(1)?),
         method: row.get(2)?,
         url: row.get(3)?,
@@ -231,6 +271,7 @@ fn row_to_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryEntry> {
 impl HistoryReader for SqliteHistory {
     async fn query(&self, query: &HistoryQuery) -> Result<Vec<HistoryEntry>, ApplicationError> {
         let connection = Arc::clone(&self.connection);
+        let workspace = self.workspace.clone();
         let query = query.clone();
 
         tokio::task::spawn_blocking(move || {
@@ -238,7 +279,7 @@ impl HistoryReader for SqliteHistory {
                 ApplicationError::repository("the history mutex was poisoned by a panic")
             })?;
 
-            let (sql, params) = build_query(&query);
+            let (sql, params) = build_query(&query, workspace.as_deref());
             let mut statement = guard
                 .prepare(&sql)
                 .map_err(|error| ApplicationError::repository(format!("query: {error}")))?;
@@ -281,7 +322,8 @@ fn read_detail(
     let mut statement = connection
         .prepare(
             "SELECT id, request_id, method, url, status, duration_ms, response_bytes,
-                    executed_at, request_json, response_json, response_body, body_truncated
+                    executed_at, workspace, request_json, response_json, response_body,
+                    body_truncated
              FROM exchanges WHERE id = ?1",
         )
         .map_err(|error| ApplicationError::repository(format!("query: {error}")))?;
@@ -305,18 +347,18 @@ fn read_detail(
             .map_err(|error| ApplicationError::repository(format!("row {id}: {error}")))
     };
 
-    let request: ResolvedRequest = serde_json::from_str(&column(8)?)
+    let request: ResolvedRequest = serde_json::from_str(&column(9)?)
         .map_err(|error| ApplicationError::repository(format!("row {id}: request: {error}")))?;
-    let head: ResponseHead = serde_json::from_str(&column(9)?)
+    let head: ResponseHead = serde_json::from_str(&column(10)?)
         .map_err(|error| ApplicationError::repository(format!("row {id}: response: {error}")))?;
 
     // A row older than the body column carries `NULL` there: the detail comes
     // back anyway, with an empty body, instead of pretending it does not exist.
     let bytes = row
-        .get::<_, Option<Vec<u8>>>(10)
+        .get::<_, Option<Vec<u8>>>(11)
         .map_err(|error| ApplicationError::repository(format!("row {id}: {error}")))?
         .unwrap_or_default();
-    let body_truncated = row.get::<_, i64>(11).unwrap_or_default() != 0;
+    let body_truncated = row.get::<_, i64>(12).unwrap_or_default() != 0;
 
     Ok(Some(HistoryDetail {
         entry,
@@ -360,8 +402,12 @@ impl HistoryMaintenance for SqliteHistory {
 
             guard
                 .query_row(
-                    "SELECT COUNT(*), COUNT(DISTINCT request_id), MIN(executed_at),
-                            MAX(executed_at), COALESCE(SUM(LENGTH(response_body)), 0)
+                    // The same identifier in two workspaces is two requests.
+                    "SELECT COUNT(*),
+                            (SELECT COUNT(*) FROM
+                                (SELECT DISTINCT workspace, request_id FROM exchanges)),
+                            MIN(executed_at), MAX(executed_at),
+                            COALESCE(SUM(LENGTH(response_body)), 0)
                      FROM exchanges",
                     [],
                     |row| {

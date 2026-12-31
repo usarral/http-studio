@@ -200,6 +200,13 @@ pub struct RequestOptions {
     /// the file.
     #[serde(default)]
     pub insecure_tls: bool,
+    /// Hand back a redirect instead of following it.
+    ///
+    /// Following is the default, as in every client of the format. Without a
+    /// way to stop, the response that carries the `Location` — or the cookie a
+    /// login sets on its way to the home page — is one nobody gets to see.
+    #[serde(default)]
+    pub no_redirect: bool,
 }
 
 /// A request as defined on disk, with placeholders still unresolved.
@@ -387,6 +394,14 @@ pub struct Exchange {
 pub struct HistoryEntry {
     /// The row's identifier in the index.
     pub id: i64,
+    /// The root of the workspace it ran in, or `None` when none was recorded.
+    ///
+    /// [`HistoryEntry::request_id`] is relative to this: two projects can both
+    /// have an `auth/login`, and without the root nothing says which one ran.
+    /// It is missing for an ad-hoc request made outside any workspace, and for
+    /// executions older than the column.
+    #[serde(default)]
+    pub workspace: Option<String>,
     /// The identifier of the request that ran.
     pub request_id: RequestId,
     /// The HTTP method used.
@@ -527,7 +542,10 @@ mod tests {
         let request = ResolvedRequest::get(
             RequestId::new("import/document"),
             "https://api.example.com/openapi.json",
-            RequestOptions { insecure_tls: true },
+            RequestOptions {
+                insecure_tls: true,
+                ..RequestOptions::default()
+            },
         )
         .unwrap();
 

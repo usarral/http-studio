@@ -225,3 +225,98 @@ async fn a_database_on_the_old_schema_migrates_when_opened() {
         "hola"
     );
 }
+
+/// The workspace of each row a query returns, newest first.
+async fn workspaces(history: &SqliteHistory, query: &HistoryQuery) -> Vec<Option<String>> {
+    history
+        .query(query)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.workspace)
+        .collect()
+}
+
+#[tokio::test]
+async fn two_workspaces_with_the_same_request_do_not_share_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let (api, web) = (dir.path().join("api"), dir.path().join("web"));
+    std::fs::create_dir_all(&api).unwrap();
+    std::fs::create_dir_all(&web).unwrap();
+    let in_api = open(dir.path()).in_workspace(&api);
+    let in_web = open(dir.path()).in_workspace(&web);
+
+    for history in [&in_api, &in_web] {
+        history
+            .record(&exchange("auth/login", 200, b"x".to_vec()))
+            .await
+            .unwrap();
+    }
+
+    let login = HistoryQuery {
+        request_id: Some(RequestId::new("auth/login")),
+        ..HistoryQuery::default()
+    };
+    let root = |path: &Path| Some(path.canonicalize().unwrap().display().to_string());
+
+    assert_eq!(workspaces(&in_api, &login).await, [root(&api)]);
+    assert_eq!(workspaces(&in_web, &login).await, [root(&web)]);
+    assert_eq!(
+        in_api.stats().await.unwrap().requests,
+        2,
+        "the same identifier in two workspaces is two requests"
+    );
+
+    let everywhere = HistoryQuery {
+        all_workspaces: true,
+        ..login
+    };
+    assert_eq!(
+        workspaces(&in_api, &everywhere).await,
+        [root(&web), root(&api)]
+    );
+}
+
+#[tokio::test]
+async fn a_workspace_is_the_same_however_its_path_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let api = dir.path().join("api");
+    std::fs::create_dir_all(api.join("collections")).unwrap();
+
+    open(dir.path())
+        .in_workspace(&api)
+        .record(&exchange("demo/a", 200, b"x".to_vec()))
+        .await
+        .unwrap();
+    let roundabout = open(dir.path()).in_workspace(&api.join("collections").join(".."));
+
+    assert_eq!(
+        workspaces(&roundabout, &HistoryQuery::default())
+            .await
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn an_execution_with_no_workspace_only_shows_up_when_nothing_narrows() {
+    let dir = tempfile::tempdir().unwrap();
+    let nowhere = open(dir.path());
+    nowhere
+        .record(&exchange("adhoc", 200, b"x".to_vec()))
+        .await
+        .unwrap();
+    let in_api = open(dir.path()).in_workspace(dir.path());
+
+    let everything = HistoryQuery {
+        all_workspaces: true,
+        ..HistoryQuery::default()
+    };
+
+    assert_eq!(
+        workspaces(&in_api, &HistoryQuery::default()).await,
+        Vec::<Option<String>>::new()
+    );
+    assert_eq!(workspaces(&in_api, &everything).await, [None]);
+    assert_eq!(workspaces(&nowhere, &HistoryQuery::default()).await, [None]);
+}

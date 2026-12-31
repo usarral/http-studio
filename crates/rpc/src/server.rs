@@ -321,6 +321,7 @@ async fn history(
 ) -> Result<serde_json::Value, RpcError> {
     let defaults = HistoryQuery::default();
     let query = HistoryQuery {
+        all_workspaces: params.all_workspaces,
         request_id: params.request_id.as_deref().map(request_id),
         status: params.status,
         limit: params.limit.unwrap_or(defaults.limit),

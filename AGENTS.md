@@ -187,8 +187,9 @@ at the first space — passed unit tests and only showed up in `hts preview`.
   the rest of the workspace.
 - **The history index is a cache.** It can be deleted at any time. Anything that
   can't survive `hts index clear` doesn't belong in it.
-- **The index is global but its request ids are workspace-relative.** Known
-  design problem, roadmap §2 — don't build on top of it without reading that.
+- **The index is global but its request ids are workspace-relative.** A
+  `request_id` alone identifies nothing: every row carries the workspace root,
+  and a query narrows to it unless `all_workspaces` says otherwise.
 - **`hts preview` must equal what `hts run` sends**, byte for byte. Both go
   through `RequestPreparer`; keep it that way rather than adding a second path.
 

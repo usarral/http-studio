@@ -65,6 +65,7 @@ $ hts run auth/login --env dev             # send it
 $ hts run auth/login --var email=a@b.com   # force a variable
 $ hts tui                                  # terminal interface
 $ hts history -r auth/login -n 10          # recent executions
+$ hts history --all                        # those of every workspace, not just this one
 $ hts history --show 42                    # one execution in full, body included
 $ hts index                                # what the history is taking up
 $ hts index prune --keep 500               # keep only the last 500

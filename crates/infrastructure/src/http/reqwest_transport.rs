@@ -19,13 +19,33 @@ use http_studio_domain::{
 /// Built once and shared: a `reqwest::Client` holds the connection pool and the
 /// TLS session, so creating one per request would throw keep-alive away.
 ///
-/// There are **two** clients because certificate verification is configured
-/// when the client is built, not when it sends. Keeping them apart is exactly
-/// what stops `# @insecure` on one request from contaminating the others: a
-/// request that does not ask for it still travels over the verifying client.
+/// There is **one client per combination of options** because certificate
+/// verification and the redirect policy are configured when the client is
+/// built, not when it sends. Keeping them apart is exactly what stops
+/// `# @insecure` on one request from contaminating the others: a request that
+/// does not ask for it still travels over the verifying client.
 pub struct ReqwestTransport {
-    client: reqwest::Client,
-    insecure: reqwest::Client,
+    verifying: Clients,
+    insecure: Clients,
+}
+
+/// The two clients that differ only in what they do with a redirect.
+struct Clients {
+    following: reqwest::Client,
+    stopping: reqwest::Client,
+}
+
+impl Clients {
+    /// Builds both from the same settings, which `builder` produces twice
+    /// because a `ClientBuilder` cannot be cloned.
+    fn new(builder: impl Fn() -> reqwest::ClientBuilder) -> Result<Self, reqwest::Error> {
+        Ok(Self {
+            following: builder().build()?,
+            stopping: builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()?,
+        })
+    }
 }
 
 impl ReqwestTransport {
@@ -37,20 +57,27 @@ impl ReqwestTransport {
     /// misconfigured TLS backend.
     pub fn new(timeout: Duration) -> Result<Self, reqwest::Error> {
         Ok(Self {
-            client: base_builder(timeout).build()?,
-            insecure: base_builder(timeout)
-                .tls_danger_accept_invalid_certs(true)
-                .tls_danger_accept_invalid_hostnames(true)
-                .build()?,
+            verifying: Clients::new(|| base_builder(timeout))?,
+            insecure: Clients::new(|| {
+                base_builder(timeout)
+                    .tls_danger_accept_invalid_certs(true)
+                    .tls_danger_accept_invalid_hostnames(true)
+            })?,
         })
     }
 
     /// Picks the client according to what the request asks for.
     fn client_for(&self, request: &ResolvedRequest) -> &reqwest::Client {
-        if request.options.insecure_tls {
+        let clients = if request.options.insecure_tls {
             &self.insecure
         } else {
-            &self.client
+            &self.verifying
+        };
+
+        if request.options.no_redirect {
+            &clients.stopping
+        } else {
+            &clients.following
         }
     }
 
@@ -139,10 +166,10 @@ impl HttpTransport for ReqwestTransport {
     }
 }
 
-/// The settings both clients share.
+/// The settings every client shares.
 ///
-/// Everything that is not certificate policy belongs here, so the insecure
-/// client differs from the normal one in **that alone**.
+/// Everything that is neither certificate policy nor redirect policy belongs
+/// here, so the clients differ from each other in **that alone**.
 fn base_builder(timeout: Duration) -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .timeout(timeout)

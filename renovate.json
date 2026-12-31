@@ -23,6 +23,12 @@
       "groupSlug": "non-major"
     },
     {
+      "description": "The toolchain travels alone: a new clippy lint must not hold back the other updates",
+      "matchManagers": ["rust-toolchain"],
+      "groupName": "rust toolchain",
+      "groupSlug": "rust-toolchain"
+    },
+    {
       "description": "Majors wait for approval in the Dependency Dashboard",
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true

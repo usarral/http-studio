@@ -228,7 +228,10 @@ impl ImportCollections {
         let request = ResolvedRequest::get(
             RequestId::new(DOCUMENT_REQUEST_ID),
             url,
-            RequestOptions { insecure_tls },
+            RequestOptions {
+                insecure_tls,
+                ..RequestOptions::default()
+            },
         )?;
 
         let mut events = self.transport.execute(request);

@@ -533,6 +533,13 @@ fn request_lines(request: &ResolvedRequest) -> Vec<Vec<Span<'static>>> {
         )]);
     }
 
+    if request.options.no_redirect {
+        lines.push(vec![Span::styled(
+            "! without following redirects",
+            Style::default().fg(palette::YELLOW),
+        )]);
+    }
+
     for header in &request.headers {
         lines.push(vec![
             Span::styled(
@@ -763,7 +770,7 @@ mod tests {
     }
 
     #[test]
-    fn the_resolved_request_warns_that_tls_is_not_verified() {
+    fn the_resolved_request_shows_the_transport_options_in_use() {
         use http_studio_domain::{Body, RequestId};
 
         let request = ResolvedRequest {
@@ -772,14 +779,22 @@ mod tests {
             url: "https://internal.local/health".parse().unwrap(),
             headers: vec![],
             body: Body::Empty,
-            options: RequestOptions { insecure_tls: true },
+            options: RequestOptions {
+                insecure_tls: true,
+                no_redirect: true,
+            },
         };
 
-        assert!(
-            plain(&request_lines(&request))
-                .iter()
-                .any(|line| line.contains("without verifying the TLS certificate"))
-        );
+        let lines = plain(&request_lines(&request));
+        for warning in [
+            "without verifying the TLS certificate",
+            "without following redirects",
+        ] {
+            assert!(
+                lines.iter().any(|line| line.contains(warning)),
+                "missing: {warning}"
+            );
+        }
     }
 
     #[test]

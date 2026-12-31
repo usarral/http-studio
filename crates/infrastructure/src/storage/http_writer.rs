@@ -7,8 +7,8 @@
 //!
 //! # What a round trip preserves
 //!
-//! Name, method, URL, headers, variables, description, the `@insecure`
-//! directive and the body's bytes. What it does not preserve is anything the
+//! Name, method, URL, headers, variables, description, the `@insecure` and
+//! `@no-redirect` directives and the body's bytes. What it does not preserve is anything the
 //! model does not hold: a [`Body::Form`] comes back as [`Body::Text`] carrying
 //! the same encoded bytes, and a [`RequestDefinition::query`] comes back merged
 //! into the URL. Both send the same request, which is the property that
@@ -77,6 +77,10 @@ pub fn render_request(request: &RequestDefinition) -> String {
 
     if request.options.insecure_tls {
         out.push_str("# @insecure\n");
+    }
+
+    if request.options.no_redirect {
+        out.push_str("# @no-redirect\n");
     }
 
     for (name, value) in &request.variables {
@@ -213,11 +217,14 @@ mod tests {
     }
 
     #[test]
-    fn the_insecure_directive_survives() {
+    fn the_transport_directives_survive() {
         let mut original = request("internal");
-        original.options = RequestOptions { insecure_tls: true };
+        original.options = RequestOptions {
+            insecure_tls: true,
+            no_redirect: true,
+        };
 
-        assert!(round_trip(&original).options.insecure_tls);
+        assert_eq!(round_trip(&original).options, original.options);
     }
 
     #[test]

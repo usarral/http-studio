@@ -105,6 +105,7 @@ impl CollectionImporter for CurlImporter {
                 description: None,
                 options: RequestOptions {
                     insecure_tls: command.insecure,
+                    ..RequestOptions::default()
                 },
             }],
         }])

@@ -17,6 +17,7 @@ engine — not the file format, not the UI — is the product.
 | **F3.1** | TLS opt-out: `# @insecure` per request, `--insecure`/`-k` per invocation, and an error message that names the way out. |
 | **F4.1** | Importing ([`importing.md`](importing.md)): `hts import curl` for a pasted command and `hts import openapi` for a description — 3.x or Swagger 2.0, JSON or YAML, path or URL. One use case with the format injected as a `CollectionImporter` port, a `.http` writer that is the parser's inverse, and a merge that keeps what is already in the file. |
 | **F4.2** | History per workspace: the index stays one for the machine, but every row carries the root it ran in, so two projects with an `auth/login` no longer mix. `hts history --all` looks across all of them. |
+| **F4.3** | `# @no-redirect`: a request can hand back the redirect instead of following it. |
 
 As of F1.5 the engine covers **all twelve features** the http-files.org registry
 marks `universal: true` — the set its core v1 profile will be derived from.
@@ -49,8 +50,6 @@ list of what "compatible with `.http`" means beyond the core. Grouped by cost.
 
 **Cheap and high value:**
 
-- `@no-redirect` and `@no-cookie-jar` — directives four of the five registry
-  clients support. Small, and squarely inside the engine.
 - Save the response to a file: `>> ./out.json`, and `>>!` to overwrite. The
   parser already recognises the `>` block; it just discards it.
 - Multipart form bodies with an explicit boundary. It is also the one thing

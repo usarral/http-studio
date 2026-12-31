@@ -248,6 +248,9 @@ impl Renderer {
                 p.yellow, p.reset
             )?;
         }
+        if request.options.no_redirect {
+            writeln!(out, "{}! without following redirects{}", p.yellow, p.reset)?;
+        }
 
         match &request.body {
             http_studio_domain::Body::Empty => Ok(()),

@@ -200,6 +200,13 @@ pub struct RequestOptions {
     /// the file.
     #[serde(default)]
     pub insecure_tls: bool,
+    /// Hand back a redirect instead of following it.
+    ///
+    /// Following is the default, as in every client of the format. Without a
+    /// way to stop, the response that carries the `Location` — or the cookie a
+    /// login sets on its way to the home page — is one nobody gets to see.
+    #[serde(default)]
+    pub no_redirect: bool,
 }
 
 /// A request as defined on disk, with placeholders still unresolved.
@@ -535,7 +542,10 @@ mod tests {
         let request = ResolvedRequest::get(
             RequestId::new("import/document"),
             "https://api.example.com/openapi.json",
-            RequestOptions { insecure_tls: true },
+            RequestOptions {
+                insecure_tls: true,
+                ..RequestOptions::default()
+            },
         )
         .unwrap();
 

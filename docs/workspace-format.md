@@ -82,7 +82,7 @@ The core profile rules that are implemented:
   literal: a body line starting with `#` is data.
 - Line comments with `#` and with `//`.
 - Metadata as comments with a directive: `# @name`, `# @description`,
-  `# @insecure`.
+  `# @insecure`, `# @no-redirect`.
 - URL continuation on indented lines starting with `?` or `&`.
 - Variable declarations with `@name = value`. httpyac's lazy form
   (`@name := value`) is also accepted and treated as eager: deferred evaluation
@@ -114,6 +114,26 @@ Being **per request** and written into the file is deliberate: it shows up in a
 pull request review, and no sibling request inherits it. From the CLI,
 `--insecure` (or `-k`) does the same for a single invocation, and can only relax
 what the file says, never tighten it.
+
+### Redirects
+
+Redirects are followed, up to ten hops. `# @no-redirect` hands back the
+redirect itself, which is the only way to look at its `Location` or at the
+cookie a login sets on the way through:
+
+```http
+### Sign in
+# @no-redirect
+POST https://api.example.com/session
+```
+
+Like `@insecure`, it is per request, takes an explicit value
+(`# @no-redirect false`), and shows up in `hts preview`. The `3xx` it returns is
+not a success, so `hts run` exits with the code of any other non-`2xx`.
+
+`# @no-cookie-jar`, which other clients pair with it, needs no support: the
+engine keeps no cookies between requests, so every request already behaves that
+way.
 
 ### The body
 

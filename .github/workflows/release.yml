@@ -29,9 +29,10 @@ permissions:
 
 # Two releases at once would leave the tag half done; they queue instead of
 # cancelling, because cancelling a half-finished publish is worse than waiting.
+# A rehearsal publishes nothing, so there a new push replaces the old one.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   version:
